@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crystal Clear AR</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Inter:wght@300;600&display=swap');
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* CAMERA LAYER: Z-Index 0. Absolute Native Clarity */
+        #video-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            overflow: hidden;
+            background: #000;
+        }
+
+        #input-video {
+            min-width: 100%;
+            min-height: 100%;
+            width: auto;
+            height: auto;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scaleX(-1);
+            /* Gương */
+            object-fit: cover;
+        }
+
+        /* AR LAYER: Z-Index 1. Transparent */
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            pointer-events: none;
+            /* Mouse/Touch goes through to UI */
+        }
+
+        /* UI OVERLAY */
+        #ui-overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 10;
+            background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(8px);
+            padding: 20px;
+            border-radius: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            max-width: 300px;
+            color: #fff;
+        }
+
+        h1 {
+            font-family: 'Orbitron', sans-serif;
+            margin: 0 0 10px 0;
+            font-size: 1.2rem;
+            color: #fff;
+            text-shadow: 0 0 10px rgba(0, 150, 255, 0.5);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .guide-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 8px;
+            font-size: 0.9rem;
+            color: rgba(255, 255, 255, 0.9);
+        }
+
+        .guide-icon {
+            font-size: 1.2rem;
+            margin-right: 10px;
+            width: 25px;
+            text-align: center;
+        }
+
+        #mode-indicator {
+            margin-top: 15px;
+            padding: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            text-align: center;
+            font-weight: bold;
+            font-family: 'Orbitron', sans-serif;
+            letter-spacing: 2px;
+            transition: color 0.3s;
+        }
+
+        #loader {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 20;
+            color: #00aaff;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.2rem;
+            text-shadow: 0 0 20px #00aaff;
+        }
+
+        #transition-overlay {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 30;
+            color: #fff;
+            font-family: 'Inter', sans-serif;
+            font-size: 2rem;
+            font-weight: bold;
+            display: none;
+            opacity: 0;
+            transition: opacity 0.5s ease-in;
+            text-align: center;
+            width: 100%;
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.8);
+        }
+
+        /* Styles Removed */
+    </style>
+</head>
+
+<body>
+    <div id="loader">INITIALIZING SENSORS...</div>
+    <div id="transition-overlay">chờ tí, có bất ngờ...</div>
+
+    <!-- 1. Native Video Element -->
+    <div id="video-container">
+        <video id="input-video" playsinline></video>
+    </div>
+
+    <!-- 2. Three.js Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- UI Removed -->
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js"
+        crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // --- CONFIG ---
+        const CONFIG = {
+            count: 7000,
+            camZ: 40,
+            repulse: 8
+        };
+
+        // --- SCENE SETUP ---
+        const scene = new THREE.Scene();
+        // No background here. HTML Video is the background.
+
+        const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = CONFIG.camZ;
+
+        const renderer = new THREE.WebGLRenderer({
+            antialias: true,
+            alpha: true // Critical for transparency
+        });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+        renderer.setClearColor(0x000000, 0); // Transparent Clear
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        // --- PARTICLES ---
+        const geometry = new THREE.BufferGeometry();
+        const pos = new Float32Array(CONFIG.count * 3);
+        const col = new Float32Array(CONFIG.count * 3);
+        const size = new Float32Array(CONFIG.count);
+
+        // Physics Buffers
+        const vel = new Float32Array(CONFIG.count * 3); // Velocity
+
+        // Target buffers
+        const tSphere = new Float32Array(CONFIG.count * 3);
+        const tHeart = new Float32Array(CONFIG.count * 3);
+        const tText = new Float32Array(CONFIG.count * 3);
+
+        // 1. Sphere Generator
+        for (let i = 0; i < CONFIG.count; i++) {
+            const phi = Math.acos(-1 + (2 * i) / CONFIG.count);
+            const theta = Math.sqrt(CONFIG.count * Math.PI) * phi;
+            const r = 14;
+            tSphere[i * 3] = r * Math.cos(theta) * Math.sin(phi);
+            tSphere[i * 3 + 1] = r * Math.sin(theta) * Math.sin(phi);
+            tSphere[i * 3 + 2] = r * Math.cos(phi);
+
+            // Initial Pos
+            pos[i * 3] = tSphere[i * 3];
+            pos[i * 3 + 1] = tSphere[i * 3 + 1];
+            pos[i * 3 + 2] = tSphere[i * 3 + 2];
+
+            size[i] = Math.random() < 0.3 ? 0.6 : 1.0;
+        }
+
+        // 2. Heart Generator (Parametric 3D Solid)
+        function createHeart() {
+            for (let i = 0; i < CONFIG.count; i++) {
+                const t = Math.random() * Math.PI * 2;
+                const r = Math.sqrt(Math.random());
+                const hx = 16 * Math.pow(Math.sin(t), 3);
+                const hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+                const finalX = hx * r;
+                const finalY = hy * r;
+                const zProfile = Math.pow(1 - r, 0.5);
+                const zThickness = 6;
+                const finalZ = (Math.random() - 0.5) * 2 * zThickness * zProfile;
+                tHeart[i * 3] = finalX * 0.8;
+                tHeart[i * 3 + 1] = (finalY * 0.8) + 4;
+                tHeart[i * 3 + 2] = finalZ * 0.8;
+            }
+        }
+        createHeart();
+
+        // 3. Text Generator
+        function generateText() {
+            const c = document.createElement('canvas');
+            const cx = c.getContext('2d');
+            const W = 512, H = 128;
+            c.width = W; c.height = H;
+            cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H);
+            cx.fillStyle = '#fff';
+            cx.font = 'bold 80px "Inter"';
+            cx.textAlign = 'center'; cx.textBaseline = 'middle';
+            cx.fillText('XIN CHÀO', W / 2, H / 2);
+
+            const data = cx.getImageData(0, 0, W, H).data;
+            const valid = [];
+            for (let y = 0; y < H; y += 3) {
+                for (let x = 0; x < W; x += 3) {
+                    if (data[(y * W + x) * 4] > 100) valid.push({ x, y });
+                }
+            }
+            if (valid.length === 0) return;
+
+            for (let i = 0; i < CONFIG.count; i++) {
+                const p = valid[i % valid.length];
+                tText[i * 3] = (p.x - W / 2) * 0.18;
+                tText[i * 3 + 1] = -(p.y - H / 2) * 0.18;
+                tText[i * 3 + 2] = (Math.random() - 0.5) * 4;
+            }
+        }
+        generateText();
+
+        // Color Initialization (Clean & Sharp)
+        // Hue 0.6 = Blue. Sat 1.0 (Full). Light 0.7 (Bright but not white)
+        const c1 = new THREE.Color().setHSL(0.55, 0.9, 0.6);
+        for (let i = 0; i < CONFIG.count; i++) {
+            col[i * 3] = c1.r; col[i * 3 + 1] = c1.g; col[i * 3 + 2] = c1.b;
+        }
+
+        // Texture
+        function createRoundTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 64; canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+
+            // Tinh tế & Rõ nét: Gradient sắc hơn
+            const cx = 32, cy = 32, r = 24;
+            const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
+            grad.addColorStop(0, 'rgba(255, 255, 255, 1)');      // Hot core (Sharp)
+            grad.addColorStop(0.2, 'rgba(255, 255, 255, 0.95)'); // Solid white body
+            grad.addColorStop(0.4, 'rgba(255, 255, 255, 0.2)');  // Rapid falloff
+            grad.addColorStop(1, 'rgba(255, 255, 255, 0)');      // Transparent
+
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.fill();
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        geometry.setAttribute('size', new THREE.BufferAttribute(size, 1));
+
+        const material = new THREE.PointsMaterial({
+            size: 1.0,
+            map: createRoundTexture(),
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.9,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+        });
+
+        const particles = new THREE.Points(geometry, material);
+        scene.add(particles);
+
+        // --- LOGIC & STATE ---
+        const MODES = [
+            { id: 0, name: 'SPHERE', hue: 0.58, sat: 0.9, light: 0.6, buffer: tSphere },
+            { id: 1, name: 'HEART', hue: 0.00, sat: 1.0, light: 0.5, buffer: tHeart },
+            { id: 2, name: 'TEXT', hue: 0.12, sat: 1.0, light: 0.6, buffer: tText },
+        ];
+        let currentMode = 0; // Back to SPHERE
+        let switchCooldown = 0;
+        let isTransitioning = false;
+        let transitionStartTime = 0;
+
+        // Interaction State
+        let pinch = 0;
+        let lastThumbMiddleDist = 0; // For Snap
+        let handPos = new THREE.Vector3(999, 999, 0);
+
+        function setMode(m) {
+            if (Date.now() < switchCooldown) return;
+            switchCooldown = Date.now() + 1000;
+
+            if (isTransitioning) return;
+
+            if (m >= MODES.length) {
+                // Trigger Transition
+                isTransitioning = true;
+                transitionStartTime = Date.now();
+
+                // Show Overlay
+                const overlay = document.getElementById('transition-overlay');
+                overlay.style.display = 'block';
+                // Small delay to allow display:block to apply before opacity transition
+                setTimeout(() => { overlay.style.opacity = '1'; }, 10);
+
+                return;
+            }
+
+            currentMode = m % MODES.length;
+        }
+
+        // --- MEDIAPIPE ---
+        const video = document.getElementById('input-video');
+        const loader = document.getElementById('loader');
+
+        function onResults(results) {
+            loader.style.display = 'none';
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const lm = results.multiHandLandmarks[0];
+
+                // 1. PINCH: Thumb(4) & Index(8)
+                const dPinch = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y);
+                pinch = THREE.MathUtils.clamp((dPinch - 0.02) * 5, 0, 1);
+
+                // 2. SNAP: Thumb(4) & Middle(12)
+                const dSnap = Math.hypot(lm[4].x - lm[12].x, lm[4].y - lm[12].y);
+                const diff = dSnap - lastThumbMiddleDist;
+                if (diff > 0.08 && lastThumbMiddleDist < 0.12) {
+                    setMode(currentMode + 1);
+                }
+                lastThumbMiddleDist = dSnap;
+
+                // 3. Hand Pos for Repulsion
+                const vFOV = THREE.MathUtils.degToRad(70);
+                const h = 2 * Math.tan(vFOV / 2) * CONFIG.camZ;
+                const w = h * (window.innerWidth / window.innerHeight);
+                handPos.set(-(lm[8].x - 0.5) * w, -(lm[8].y - 0.5) * h, 0);
+
+            } else {
+                pinch = 0;
+                handPos.set(999, 999, 0);
+            }
+        }
+
+        const hands = new Hands({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
+        hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.6, minTrackingConfidence: 0.6 });
+        hands.onResults(onResults);
+
+        const cameraUtils = new Camera(video, {
+            onFrame: async () => await hands.send({ image: video }),
+            width: 1280, height: 720
+        });
+        cameraUtils.start();
+
+        // --- ANIMATION ---
+        const clock = new THREE.Clock();
+
+        // Optimization: GC Free Temps
+        const _targetColor = new THREE.Color();
+        const _varColor = new THREE.Color();
+
+        // Physics Config (Subtle & Elegant)
+        const SPRING = 0.02;
+        const FRICTION = 0.93;
+        const REPULSION_FORCE = 0.6;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = clock.getElapsedTime();
+
+            const mode = MODES[currentMode];
+            const buffer = mode.buffer;
+
+            // Set Target Color once per frame (Only for single-color modes)
+            if (!mode.colorBuffer) {
+                _targetColor.setHSL(mode.hue, mode.sat, mode.light);
+            }
+
+            for (let i = 0; i < CONFIG.count; i++) {
+                const idx = i * 3;
+                let tx = buffer[idx], ty = buffer[idx + 1], tz = buffer[idx + 2];
+
+                // 1. Modifiers
+                if (mode.name === 'SPHERE') {
+                    const expansion = 1 + (pinch * 1.5);
+                    tx *= expansion; ty *= expansion; tz *= expansion;
+                    const breath = Math.sin(time + i * 0.1) * 0.1;
+                    tx += breath; ty += breath; tz += breath;
+                }
+
+                if (mode.name === 'HEART') {
+                    const beat = 1 + Math.pow(Math.sin(time * 3.5), 3) * 0.1;
+                    tx *= beat; ty *= beat; tz *= beat;
+                }
+
+                if (mode.name === 'TEXT') {
+                    ty += Math.sin(time * 2 + tx * 0.2) * 0.2;
+                }
+
+                // 2. Physics: Spring Force to Target
+                let ax = (tx - pos[idx]) * SPRING;
+                let ay = (ty - pos[idx + 1]) * SPRING;
+                let az = (tz - pos[idx + 2]) * SPRING;
+
+                // 3. Physics: Repulsion
+                const dx = pos[idx] - handPos.x;
+                const dy = pos[idx + 1] - handPos.y;
+                const dd = dx * dx + dy * dy;
+
+                if (dd < CONFIG.repulse * CONFIG.repulse) {
+                    const d = Math.sqrt(dd);
+                    const f = (CONFIG.repulse - d) * REPULSION_FORCE;
+                    ax += (dx / d) * f;
+                    ay += (dy / d) * f;
+                }
+
+                // 4. Integrate Velocity
+                vel[idx] += ax;
+                vel[idx + 1] += ay;
+                vel[idx + 2] += az;
+
+                // 5. Apply Friction
+                vel[idx] *= FRICTION;
+                vel[idx + 1] *= FRICTION;
+                vel[idx + 2] *= FRICTION;
+
+                // 6. Update Position
+                pos[idx] += vel[idx];
+                pos[idx + 1] += vel[idx + 1];
+                pos[idx + 2] += vel[idx + 2];
+
+                // 7. Color (Elegant)
+                // Global color
+                const hueVar = Math.sin(time + i) * 0.02;
+                _varColor.setHSL(mode.hue + hueVar, mode.sat, mode.light);
+                const tr = _varColor.r;
+                const tg = _varColor.g;
+                const tb = _varColor.b;
+
+                // Slower lerp for colors
+                col[idx] += (tr - col[idx]) * 0.03;
+                col[idx + 1] += (tg - col[idx + 1]) * 0.03;
+                col[idx + 2] += (tb - col[idx + 2]) * 0.03;
+            }
+
+            // --- TRANSITION EFFECT ---
+            if (isTransitioning) {
+                const elapsed = (Date.now() - transitionStartTime) / 1000;
+
+                // 1. Explosion / Dispersion
+                const positions = geometry.attributes.position.array;
+                const velocities = vel; // Access physics velocity
+
+                for (let i = 0; i < CONFIG.count; i++) {
+                    const idx = i * 3;
+                    // Push away from center strongly
+                    const x = positions[idx];
+                    const y = positions[idx + 1];
+                    const z = positions[idx + 2];
+
+                    const dist = Math.sqrt(x * x + y * y + z * z) + 0.1;
+                    const force = 8.0 * elapsed; // Increased force for speed
+
+                    velocities[idx] += (x / dist) * force;
+                    velocities[idx + 1] += (y / dist) * force;
+                    velocities[idx + 2] += (z / dist) * force;
+                }
+
+                // 2. Fade out
+                material.opacity = Math.max(0, 0.9 - elapsed * 1.5); // Faster fade
+
+                // 3. Redirect
+                if (elapsed > 0.8) {
+                    window.location.href = 'Image_test/index.html';
+                }
+            }
+
+            geometry.attributes.position.needsUpdate = true;
+            geometry.attributes.color.needsUpdate = true;
+
+            // Rotate
+            particles.rotation.y = time * ((currentMode === 0) ? 0.1 : 0);
+
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        // Resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+    </script>
+</body>
+
+</html>

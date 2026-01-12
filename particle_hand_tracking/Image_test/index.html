@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Magical Particle System</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #050505;
+            font-family: 'Inter', sans-serif;
+        }
+
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+
+        #video-container {
+            position: absolute;
+            bottom: 10px;
+            right: 10px;
+            width: 160px;
+            height: 120px;
+            z-index: 2;
+            border-radius: 12px;
+            overflow: hidden;
+            opacity: 0.8;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+            pointer-events: none;
+        }
+
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+
+        #ui-container {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 10;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            border-radius: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: white;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            width: 250px;
+            transition: all 0.3s ease;
+        }
+
+        #ui-container:hover {
+            background: rgba(255, 255, 255, 0.15);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 1.2rem;
+            font-weight: 600;
+            letter-spacing: -0.5px;
+            opacity: 0.9;
+        }
+
+        p {
+            margin: 0;
+            font-size: 0.85rem;
+            opacity: 0.6;
+            line-height: 1.4;
+        }
+
+        .control-group {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .label {
+            font-size: 0.9rem;
+            font-weight: 500;
+        }
+
+        input[type="color"] {
+            -webkit-appearance: none;
+            border: none;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            cursor: pointer;
+            padding: 0;
+            overflow: hidden;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
+        }
+
+        input[type="color"]::-webkit-color-swatch-wrapper {
+            padding: 0;
+        }
+
+        input[type="color"]::-webkit-color-swatch {
+            border: none;
+            border-radius: 50%;
+        }
+
+        .status {
+            font-size: 0.75rem;
+            color: #4ade80;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            background-color: #4ade80;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% {
+                transform: scale(1);
+                opacity: 1;
+            }
+
+            50% {
+                transform: scale(1.5);
+                opacity: 0.5;
+            }
+
+            100% {
+                transform: scale(1);
+                opacity: 1;
+            }
+        }
+
+        #loading {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            z-index: 100;
+            transition: opacity 0.5s;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid rgba(255, 255, 255, 0.3);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        /* Hint overlay */
+        .hint {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255, 255, 255, 0.7);
+            font-size: 0.9rem;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 8px 16px;
+            border-radius: 20px;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 1s;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="loading">
+        <div class="spinner"></div>
+    </div>
+
+    <div id="ui-container">
+        <h1>Điều khiển Hạt 3D</h1>
+        <div class="control-group">
+            <span class="label">Màu sắc</span>
+            <input type="color" id="colorPicker" value="#ffffff">
+        </div>
+        <p>Sử dụng 1 tay: Mở lòng bàn tay để xem ảnh, nắm tay lại để về hình cầu.</p>
+        <div class="status">
+            <div class="status-dot"></div>
+            <span id="status-text">Đang khởi động Camera...</span>
+        </div>
+    </div>
+
+    <div class="hint" id="hint">👐 Căng tay để hiện ảnh - Khép tay để thu gọn</div>
+
+    <div id="canvas-container"></div>
+    <!-- Hidden video for MediaPipe -->
+    <div id="video-container">
+        <video id="input_video" playsinline></video>
+    </div>
+
+    <!-- Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js"
+        crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <script type="x-shader/x-vertex" id="vertexshader">
+        attribute vec3 targetPosition;
+        attribute vec3 spherePosition;
+        attribute vec3 imgColor;
+        
+        uniform float uMorphFactor; // 0.0 = Sphere, 1.0 = Image
+        uniform float uTime;
+        uniform float uSize;
+        uniform vec3 uColorTint;
+        
+        varying vec3 vColor;
+        varying float vAlpha;
+
+        // Cubic ease out function
+        float easeOutCubic(float x) {
+            return 1.0 - pow(1.0 - x, 3.0);
+        }
+
+        void main() {
+            // Morph between sphere and target
+            vec3 finalPos = mix(spherePosition, targetPosition, easeOutCubic(uMorphFactor));
+
+            // Add some noise/movement when in sphere mode
+            if (uMorphFactor < 0.9) {
+                float noise = sin(uTime * 2.0 + spherePosition.x * 0.5) * 0.1;
+                finalPos += normal * noise * (1.0 - uMorphFactor);
+            }
+
+            vec4 mvPosition = modelViewMatrix * vec4(finalPos, 1.0);
+            
+            gl_PointSize = uSize * (300.0 / -mvPosition.z);
+            gl_Position = projectionMatrix * mvPosition;
+
+            // Mix original image color with custom tint
+            // When uMorphFactor is 0 (sphere), use more tint. When 1 (image), use image color.
+            vec3 mixedColor = mix(uColorTint, imgColor, uMorphFactor * 0.8 + 0.2);
+            vColor = mixedColor;
+            
+            // Fade out particles slightly when in sphere mode to look ethereal
+            vAlpha = 0.6 + 0.4 * uMorphFactor;
+        }
+    </script>
+
+    <script type="x-shader/x-fragment" id="fragmentshader">
+        uniform vec3 color;
+        varying vec3 vColor;
+        varying float vAlpha;
+
+        void main() {
+            // Circular particle
+            vec2 center = gl_PointCoord - 0.5;
+            float dist = length(center);
+            if (dist > 0.5) discard;
+
+            // Soft edge
+            float alpha = smoothstep(0.5, 0.4, dist) * vAlpha;
+            
+            gl_FragColor = vec4(vColor, alpha);
+        }
+    </script>
+
+    <script>
+        // --- Configuration ---
+        const IMAGE_URL = 'target.png';
+        const PARTICLE_SIZE = 3.0; // Slightly smaller for more detail
+        const IMAGE_SCALE = 0.04;
+        const SPHERE_RADIUS = 15;
+        const PARTICLE_DENSITY_SKIP = 2; // Reduced from 4 to 2 for 4x more particles (Clearer Image)
+        const DEPTH_AMPLITUDE = 2; // Reduced depth perception slightly to keep image flat and clear
+
+        // --- Global Variables ---
+        let scene, camera, renderer, material, geometry;
+        let particles;
+        let morphFactor = 0; // 0 = Sphere, 1 = Image
+        let targetMorphFactor = 0;
+        let colorTint = new THREE.Color(0xffffff);
+
+        // --- Initialization ---
+        initThree();
+        loadParticles();
+        initMediaPipe();
+
+        function initThree() {
+            const container = document.getElementById('canvas-container');
+
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x050505, 0.002);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 40;
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            container.appendChild(renderer.domElement);
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        function loadParticles() {
+            const img = new Image();
+            img.src = IMAGE_URL;
+            img.crossOrigin = "Anonymous";
+
+            img.onload = () => {
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                canvas.width = img.width;
+                canvas.height = img.height;
+                ctx.drawImage(img, 0, 0);
+
+                const imageData = ctx.getImageData(0, 0, img.width, img.height);
+                createParticleSystem(imageData, img.width, img.height);
+
+                document.getElementById('loading').style.opacity = 0;
+                setTimeout(() => document.getElementById('loading').style.display = 'none', 500);
+                document.getElementById('hint').style.opacity = 1;
+            };
+
+            img.onerror = () => {
+                console.error("Failed to load target.png");
+                document.getElementById('status-text').innerText = "Lỗi: Không tìm thấy target.png";
+                document.getElementById('status-text').style.color = "red";
+                createFallbackSphere();
+                document.getElementById('loading').style.display = 'none';
+            };
+        }
+
+        function createParticleSystem(imageData, width, height) {
+            const data = imageData.data;
+            const positions = [];
+            const targetPositions = [];
+            const spherePositions = [];
+            const colors = [];
+
+            // Generate more particles for clarity
+            const cx = width / 2;
+            const cy = height / 2;
+
+            for (let y = 0; y < height; y += PARTICLE_DENSITY_SKIP) {
+                for (let x = 0; x < width; x += PARTICLE_DENSITY_SKIP) {
+                    const i = (y * width + x) * 4;
+                    const alpha = data[i + 3];
+
+                    if (alpha > 50) { // Threshold for visibility
+                        const r = data[i] / 255;
+                        const g = data[i + 1] / 255;
+                        const b = data[i + 2] / 255;
+
+                        const tx = (x - cx) * IMAGE_SCALE;
+                        const ty = -(y - cy) * IMAGE_SCALE;
+
+                        // Flatter image for clarity, less Z variation
+                        const brightness = (r + g + b) / 3;
+                        const tz = brightness * DEPTH_AMPLITUDE;
+
+                        targetPositions.push(tx, ty, tz);
+                        colors.push(r, g, b);
+
+                        // Random Sphere Distribution
+                        const u = Math.random();
+                        const v = Math.random();
+                        const theta = 2 * Math.PI * u;
+                        const phi = Math.acos(2 * v - 1);
+
+                        const sx = SPHERE_RADIUS * Math.sin(phi) * Math.cos(theta);
+                        const sy = SPHERE_RADIUS * Math.sin(phi) * Math.sin(theta);
+                        const sz = SPHERE_RADIUS * Math.cos(phi);
+
+                        spherePositions.push(sx, sy, sz);
+                        positions.push(sx, sy, sz);
+                    }
+                }
+            }
+
+            geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geometry.setAttribute('targetPosition', new THREE.Float32BufferAttribute(targetPositions, 3));
+            geometry.setAttribute('spherePosition', new THREE.Float32BufferAttribute(spherePositions, 3));
+            geometry.setAttribute('imgColor', new THREE.Float32BufferAttribute(colors, 3));
+
+            material = new THREE.ShaderMaterial({
+                uniforms: {
+                    uTime: { value: 0 },
+                    uMorphFactor: { value: 0 },
+                    uSize: { value: PARTICLE_SIZE },
+                    uColorTint: { value: new THREE.Color(0xffffff) }
+                },
+                vertexShader: document.getElementById('vertexshader').textContent,
+                fragmentShader: document.getElementById('fragmentshader').textContent,
+                transparent: true,
+                depthWrite: false,
+                blending: THREE.NormalBlending // Changed from Additive to Normal for better image color visibility
+            });
+
+            particles = new THREE.Points(geometry, material);
+            scene.add(particles);
+
+            animate();
+        }
+
+        function createFallbackSphere() {
+            const pos = [];
+            const spherePos = [];
+            const col = [];
+            for (let i = 0; i < 5000; i++) {
+                const u = Math.random();
+                const v = Math.random();
+                const theta = 2 * Math.PI * u;
+                const phi = Math.acos(2 * v - 1);
+                const sx = SPHERE_RADIUS * Math.sin(phi) * Math.cos(theta);
+                const sy = SPHERE_RADIUS * Math.sin(phi) * Math.sin(theta);
+                const sz = SPHERE_RADIUS * Math.cos(phi);
+                pos.push(sx, sy, sz);
+                spherePos.push(sx, sy, sz);
+                col.push(1, 1, 1);
+            }
+            geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            geometry.setAttribute('targetPosition', new THREE.Float32BufferAttribute(pos, 3));
+            geometry.setAttribute('spherePosition', new THREE.Float32BufferAttribute(spherePos, 3));
+            geometry.setAttribute('imgColor', new THREE.Float32BufferAttribute(col, 3));
+            material = new THREE.ShaderMaterial({
+                uniforms: { uTime: { value: 0 }, uMorphFactor: { value: 0 }, uSize: { value: PARTICLE_SIZE }, uColorTint: { value: new THREE.Color(1, 0, 0) } },
+                vertexShader: document.getElementById('vertexshader').textContent,
+                fragmentShader: document.getElementById('fragmentshader').textContent,
+                transparent: true, blending: THREE.AdditiveBlending
+            });
+            particles = new THREE.Points(geometry, material);
+            scene.add(particles);
+            animate();
+        }
+
+        // --- Animation Loop ---
+        const clock = new THREE.Clock();
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = clock.getElapsedTime();
+            if (material) {
+                material.uniforms.uTime.value = time;
+                morphFactor += (targetMorphFactor - morphFactor) * 0.1;
+                material.uniforms.uMorphFactor.value = morphFactor;
+                material.uniforms.uColorTint.value = colorTint;
+            }
+            if (particles) {
+                particles.rotation.y = Math.sin(time * 0.1) * 0.1; // Slower rotation
+            }
+            renderer.render(scene, camera);
+        }
+
+        // --- Interaction UI ---
+        const colorPicker = document.getElementById('colorPicker');
+        colorPicker.addEventListener('input', (e) => {
+            colorTint.set(e.target.value);
+        });
+
+        // --- MediaPipe Hands ---
+        function initMediaPipe() {
+            const videoElement = document.getElementById('input_video');
+            const statusText = document.getElementById('status-text');
+
+            const hands = new Hands({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
+            hands.setOptions({
+                maxNumHands: 1, // Only 1 hand
+                modelComplexity: 1,
+                minDetectionConfidence: 0.5,
+                minTrackingConfidence: 0.5
+            });
+            hands.onResults(onResults);
+
+            const cameraUtils = new Camera(videoElement, {
+                onFrame: async () => await hands.send({ image: videoElement }),
+                width: 640, height: 480
+            });
+
+            cameraUtils.start().then(() => statusText.innerText = "Camera Active - detecting hand...").catch(err => {
+                console.error(err); statusText.innerText = "Camera Error"; statusText.style.color = "red";
+            });
+        }
+
+        function onResults(results) {
+            if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+                // No hand: stay at last state or default to sphere?
+                // Let's default to sphere if no hand
+                targetMorphFactor = 0;
+                return;
+            }
+
+            const hand = results.multiHandLandmarks[0];
+
+            // Heuristic for "Stretch" vs "Close" (Căng vs Khép)
+            // Use distance between Thumb Tip (4) and Index Tip (8)
+            const p1 = hand[4];
+            const p2 = hand[8];
+
+            // Also consider Index vs Pinky for overall hand span if needed, but Thumb-Index is most intuitive for "Pinched" vs "Open"
+            const dx = p1.x - p2.x;
+            const dy = p1.y - p2.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            // Normalized distance:
+            // Closed/Pinch ~ 0.05
+            // Open/Lshape ~ 0.2 - 0.3
+
+            const minD = 0.05; // Closed
+            const maxD = 0.25; // Open
+
+            let factor = (dist - minD) / (maxD - minD);
+            factor = Math.max(0, Math.min(1, factor));
+
+            targetMorphFactor = factor;
+        }
+
+    </script>
+</body>
+
+</html>
